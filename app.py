@@ -9,6 +9,7 @@ from enum import Enum
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 MODELS_DIR = Path(os.getenv("MODELS_DIR", Path(__file__).resolve().parent.parent / "models"))
@@ -99,6 +100,14 @@ class PredictResponse(BaseModel):
     confidence: float
     fake_probability: float
     model: str
+
+
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(FRONTEND)
 
 
 @app.get("/health")
