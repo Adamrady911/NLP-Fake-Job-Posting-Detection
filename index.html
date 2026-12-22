@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake Job Posting Detector</title>
+<style>
+  :root{--bg:#eef2f5;--card:#fff;--ink:#17212b;--line:#c6d0d9;--act:#1f4e79;--real:#1e7a4d;--fake:#b3362b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+  main{max-width:640px;margin:32px auto;padding:0 16px}
+  h1{margin:0 0 4px;font-size:1.8rem}
+  textarea,select,button{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px}
+  textarea{width:100%;min-height:180px;resize:vertical;background:var(--card)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+  button{cursor:pointer;background:var(--card)}
+  #check{background:var(--act);color:#fff;border-color:var(--act);margin-left:auto}
+  button:disabled{opacity:.5;cursor:wait}
+  #result{background:var(--card);border-left:10px solid var(--line);padding:16px;margin-top:16px}
+  #result.real{border-color:var(--real)} #result.fake{border-color:var(--fake)}
+  #verdict{font-size:1.5rem;font-weight:700}
+  meter{width:100%;height:18px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Fake Job Posting Detector</h1>
+  <p>Paste an English job posting to check whether it looks real or fake.</p>
+  <label for="text">Job posting</label>
+  <textarea id="text" maxlength="20000"></textarea>
+  <div class="row">
+    <button type="button" data-sample="Data entry clerk needed. Work from home and earn 500 dollars per day, no experience required.">Suspicious example</button>
+    <button type="button" data-sample="We are hiring a software engineer to join our backend team. You will design REST APIs in Python, review code and write tests. Requires a computer science degree and two years of experience.">Normal example</button>
+  </div>
+  <div class="row">
+    <label for="model">Model</label>
+    <select id="model"></select>
+    <button type="button" id="check">Check posting</button>
+  </div>
+  <div id="result" aria-live="polite" hidden>
+    <div id="verdict"></div>
+    <div id="detail"></div>
+    <meter id="bar" min="0" max="1"></meter>
+  </div>
+  <p><small>This is a student project. The result is a model's estimate, not proof.</small></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+function show(kind, verdict, detail, value) {
+  $("result").hidden = false;
+  $("result").className = kind;
+  $("verdict").textContent = verdict;
+  $("detail").textContent = detail;
+  $("bar").hidden = value === undefined;
+  if (value !== undefined) $("bar").value = value;
+}
+
+async function loadModels() {
+  try {
+    const data = await (await fetch("/health")).json();
+    for (const name of data.loaded_models) {
+      $("model").add(new Option(name, name, false, name === data.default_model));
+    }
+    if (!data.loaded_models.length) {
+      $("check").disabled = true;
+      show("", "No model is loaded", "Put a model folder inside models/ and restart the server.");
+    }
+  } catch {
+    show("", "Cannot reach the server", "Start it, then refresh this page.");
+  }
+}
+
+document.querySelectorAll("[data-sample]").forEach(b =>
+  b.onclick = () => { $("text").value = b.dataset.sample; $("result").hidden = true; });
+
+$("check").onclick = async () => {
+  $("check").disabled = true;
+  show("", "Checking...", "");
+  try {
+    const response = await fetch("/predict", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: $("text").value, model: $("model").value})
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      const message = typeof data.detail === "string" ? data.detail : data.detail.map(e => e.msg).join(", ");
+      show("", "Could not check this text", message);
+    } else {
+      show(data.label, data.label === "fake" ? "Likely fake" : "Likely real",
+           `Confidence ${(data.confidence * 100).toFixed(1)}% (model: ${data.model}). The bar shows the fake score.`,
+           data.fake_probability);
+    }
+  } catch {
+    show("", "Cannot reach the server", "Check that the terminal is still running.");
+  }
+  $("check").disabled = false;
+};
+
+loadModels();
+</script>
+</body>
+</html>
